@@ -1,4 +1,4 @@
-// Timber Billionaire — 3D World Simulation (Trees, Helpers, Truck, Drone, Logs, Particles)
+// Timber Billionaire v2 — Rich 3D World Simulation (First-Person Jump, Aiming, Landmarks, Ambient Particles)
 
 import {
   DRONE_TIERS,
@@ -29,13 +29,19 @@ function mulberry32(seed) {
   };
 }
 
+export const CREEK_BOUNDS = { minX: -16.5, maxX: -10.5, minZ: 5.0, maxZ: 21.0, bridgeZ: 12.0 };
+
 function isOnRoadOrHub(x, z) {
   // Sawmill & hub plaza
   if (Math.abs(x) < 11.5 && z > -13 && z < 4.5) return true;
   // Main north-south avenue (Pine -> Crystal -> Golden)
-  if (Math.abs(x) < 3.4 && z > -4 && z < 90) return true;
+  if (Math.abs(x) < 3.6 && z > -4 && z < 90) return true;
   // Main east-west road (Birch <-> Pine <-> Maple)
-  if (Math.abs(z - 12) < 3.2 && x > -55 && x < 55) return true;
+  if (Math.abs(z - 12) < 3.4 && x > -55 && x < 55) return true;
+  // Sparkling forest creek & pond
+  if (x > CREEK_BOUNDS.minX - 1.2 && x < CREEK_BOUNDS.maxX + 1.2 && z > CREEK_BOUNDS.minZ - 1.2 && z < CREEK_BOUNDS.maxZ + 1.2) {
+    return true;
+  }
   return false;
 }
 
@@ -48,14 +54,19 @@ export class GameWorld {
 
     this.player = {
       x: state.playerPos?.x ?? 0,
+      y: 0,
+      vy: 0,
+      onGround: true,
       z: state.playerPos?.z ?? 4.5,
       yaw: 0,
       speed: 0,
       walkPhase: 0,
-      swingProgress: 0, // 0..1 when swinging
+      swingProgress: 0,
       swinging: false,
       chopCooldown: 0,
+      chopPunch: 0, // subtle 1st-person camera impact punch
       targetTreeId: null,
+      aimedTreeId: null,
       moveTarget: null,
       dustTimer: 0,
       onSellPad: false,
@@ -67,6 +78,7 @@ export class GameWorld {
     this.droppedLogs = [];
     this.flyingLogs = [];
     this.particles = [];
+    this.smokePuffs = [];
     this.helpers = [];
     this.clouds = [];
     this.props = [];
@@ -93,6 +105,8 @@ export class GameWorld {
     this.passiveAccum = 0;
     this.sawSpin = 0;
     this.conveyorOffset = 0;
+    this.smokeTimer = 0;
+    this.ambientTimer = 0;
 
     this._initTrees();
     this._initProps();
@@ -107,7 +121,7 @@ export class GameWorld {
       let placed = 0;
       let attempts = 0;
       const minSpacing = zone.id === 3 || zone.id === 4 ? 5.2 : 4.4;
-      while (placed < zone.treeCount && attempts < 900) {
+      while (placed < zone.treeCount && attempts < 1000) {
         attempts++;
         const x = zone.bounds.minX + 1.8 + this.rng() * (zone.bounds.maxX - zone.bounds.minX - 3.6);
         const z = zone.bounds.minZ + 1.8 + this.rng() * (zone.bounds.maxZ - zone.bounds.minZ - 3.6);
@@ -129,8 +143,9 @@ export class GameWorld {
           zoneId: zone.id,
           x,
           z,
-          scale: 0.88 + this.rng() * 0.28,
+          scale: 0.88 + this.rng() * 0.30,
           variant: Math.floor(this.rng() * 3),
+          branchRot: this.rng() * Math.PI * 2,
           hp: zone.treeHp,
           maxHp: zone.treeHp,
           golden,
@@ -149,31 +164,76 @@ export class GameWorld {
 
   _initProps() {
     this.props = [];
-    // Glowing crystals in Crystal Redwood Valley (zone 3)
-    for (let i = 0; i < 16; i++) {
+
+    // 1. Glowing Lantern Posts along Sawmill plaza & main north-south avenue
+    const lanternCoords = [
+      [-6.5, -1.5], [10.2, -1.5],
+      [-3.4, 6.5], [3.4, 6.5],
+      [-3.4, 18.5], [3.4, 18.5],
+      [-3.4, 34.0], [3.4, 34.0],
+      [-3.4, 64.0], [3.4, 64.0]
+    ];
+    for (const [x, z] of lanternCoords) {
+      this.props.push({ type: "lantern", x, z, scale: 1.0, rot: 0, tier: "always" });
+    }
+
+    // 2. Wooden Trail Signposts at crossroads
+    this.props.push({ type: "signpost", x: 3.6, z: 9.2, scale: 1.0, rot: 0.35, tier: "always" });
+    this.props.push({ type: "signpost", x: -3.6, z: 14.8, scale: 1.0, rot: -0.45, tier: "always" });
+
+    // 3. Glowing Crystals in Crystal Redwood Valley (zone 3)
+    for (let i = 0; i < 18; i++) {
       const x = -22 + this.rng() * 44;
       const z = 31 + this.rng() * 24;
       if (Math.abs(x) < 4) continue;
-      this.props.push({ type: "crystal", x, z, scale: 0.7 + this.rng() * 0.8, rot: this.rng() * Math.PI });
+      this.props.push({ type: "crystal", x, z, scale: 0.75 + this.rng() * 0.85, rot: this.rng() * Math.PI, tier: "always" });
     }
-    // Golden marble pillars in Golden Billionaire Forest (zone 4)
+
+    // 4. Golden Marble Pillars in Golden Billionaire Forest (zone 4)
     for (let i = 0; i < 8; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const z = 63 + Math.floor(i / 2) * 7;
-      this.props.push({ type: "pillar", x: side * 5.2, z, scale: 1.0, rot: 0 });
+      this.props.push({ type: "pillar", x: side * 5.2, z, scale: 1.0, rot: 0, tier: "always" });
     }
-    // Cheerful rocks & flowers around Pine Grove
-    for (let i = 0; i < 24; i++) {
-      const x = -24 + this.rng() * 48;
-      const z = 2 + this.rng() * 24;
+
+    // 5. Fallen Mossy Logs
+    const logSpots = [
+      [8.5, 6.2, 0.4], [-6.8, 17.8, -0.7], [15.5, 19.2, 1.1],
+      [33.5, 6.0, 0.5], [-34.0, 18.5, -0.3]
+    ];
+    for (const [x, z, rot] of logSpots) {
+      this.props.push({ type: "fallen_log", x, z, scale: 1.0, rot, tier: "balanced" });
+    }
+
+    // 6. Mossy Boulders, Red/White Spotted Mushrooms, Wildflowers & Grass Tufts
+    for (let i = 0; i < 85; i++) {
+      const x = -50 + this.rng() * 100;
+      const z = -2 + this.rng() * 86;
       if (isOnRoadOrHub(x, z)) continue;
+      if (z > 28 && Math.abs(x) > 24) continue;
+      if (Math.abs(x) > 24 && (z < -2 || z > 25)) continue;
+
+      const r = this.rng();
+      let type = "grass";
+      let tier = "high";
+      if (r < 0.16) {
+        type = "rock";
+        tier = "balanced";
+      } else if (r < 0.34) {
+        type = "mushroom";
+        tier = "balanced";
+      } else if (r < 0.62) {
+        type = "flower";
+        tier = "balanced";
+      }
       this.props.push({
-        type: i % 3 === 0 ? "rock" : "flower",
+        type,
         x,
         z,
-        scale: 0.7 + this.rng() * 0.6,
+        scale: 0.72 + this.rng() * 0.65,
         rot: this.rng() * Math.PI * 2,
-        colorIdx: i % 3
+        colorIdx: i % 4,
+        tier
       });
     }
   }
@@ -182,11 +242,11 @@ export class GameWorld {
     this.clouds = [];
     for (let i = 0; i < 14; i++) {
       this.clouds.push({
-        x: -70 + this.rng() * 140,
-        y: 26 + this.rng() * 10,
-        z: -20 + this.rng() * 120,
-        scale: 2.8 + this.rng() * 2.6,
-        speed: 0.7 + this.rng() * 0.9
+        x: -75 + this.rng() * 150,
+        y: 28 + this.rng() * 11,
+        z: -25 + this.rng() * 130,
+        scale: 3.0 + this.rng() * 2.8,
+        speed: 0.65 + this.rng() * 0.85
       });
     }
   }
@@ -209,7 +269,7 @@ export class GameWorld {
         z: 1.5 + Math.floor(idx / 3) * 2.5,
         yaw: 0,
         walkPhase: idx * 1.1,
-        state: "seek", // "seek" | "chop" | "return"
+        state: "seek",
         targetTreeId: null,
         chopTimer: 0,
         swingProgress: 0,
@@ -233,6 +293,9 @@ export class GameWorld {
     if (!zone) return false;
     this.player.x = zone.spawnPoint.x;
     this.player.z = zone.spawnPoint.z;
+    this.player.y = 0;
+    this.player.vy = 0;
+    this.player.onGround = true;
     this.player.moveTarget = null;
     this.player.targetTreeId = null;
     this.state.playerPos = { x: this.player.x, z: this.player.z };
@@ -257,8 +320,37 @@ export class GameWorld {
     return best;
   }
 
+  /**
+   * Find the unlocked living tree aimed at by a first-person ray (eye + forward * t) within maxDist.
+   */
+  findAimedTree(eye, forward, maxDist = 6.2) {
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < this.trees.length; i++) {
+      const t = this.trees[i];
+      if (t.state !== "alive" || !this.state.unlockedZones[t.zoneId]) continue;
+      // Check horizontal ray proximity to trunk/canopy cylinder centered at (t.x, 1.8, t.z)
+      const vx = t.x - eye[0];
+      const vy = 1.6 * t.scale - eye[1];
+      const vz = t.z - eye[2];
+      const proj = vx * forward[0] + vy * forward[1] + vz * forward[2];
+      if (proj < 0.4 || proj > maxDist) continue;
+      const px = eye[0] + forward[0] * proj - t.x;
+      const py = eye[1] + forward[1] * proj - 1.6 * t.scale;
+      const pz = eye[2] + forward[2] * proj - t.z;
+      const horizDist = Math.hypot(px, pz);
+      if (horizDist <= 1.25 * t.scale && Math.abs(py) <= 2.4 * t.scale) {
+        const score = proj + horizDist * 0.5;
+        if (score < bestScore) {
+          bestScore = score;
+          best = t;
+        }
+      }
+    }
+    return best;
+  }
+
   _clampPlayerToUnlocked(nx, nz) {
-    // Global outer world bounds
     let x = Math.max(-55, Math.min(55, nx));
     let z = Math.max(-9.5, Math.min(89, nz));
 
@@ -273,7 +365,6 @@ export class GameWorld {
     if (!this.state.unlockedZones[3] && z > 26.8) z = 26.8;
     if (!this.state.unlockedZones[4] && z > 56.8) z = 56.8;
 
-    // Keep inside cross-shaped map footprint when far south/east/west
     if (z > 27.5) {
       x = Math.max(-25.5, Math.min(25.5, x));
     }
@@ -285,7 +376,7 @@ export class GameWorld {
 
   _spawnParticles(x, y, z, color, count, speed = 4.0) {
     const quality = this.state.settings?.quality || "balanced";
-    const maxP = quality === "lite" ? 80 : quality === "high" ? 260 : 160;
+    const maxP = quality === "lite" ? 80 : quality === "high" ? 280 : 170;
     const scaleCount = quality === "lite" ? Math.max(2, Math.ceil(count * 0.5)) : count;
     for (let i = 0; i < scaleCount; i++) {
       if (this.particles.length >= maxP) this.particles.shift();
@@ -309,12 +400,19 @@ export class GameWorld {
   damageTree(tree, damage, source = "player") {
     if (!tree || tree.state !== "alive") return false;
     tree.hp -= damage;
-    tree.shake = 0.24;
+    tree.shake = 0.25;
     const zone = ZONES[tree.zoneId];
     const chipColor = tree.golden ? [1.0, 0.86, 0.22] : zone.logColor;
-    this._spawnParticles(tree.x, 1.4, tree.z, chipColor, source === "player" ? 7 : 3, 4.2);
+    this._spawnParticles(tree.x, 1.5, tree.z, chipColor, source === "player" ? 9 : 3, 4.5);
+
+    // Extra glowing sparks for Chainsaw / Laser / Plasma tools!
+    if (source === "player" && this.state.axeLevel >= 4) {
+      const axe = getAxe(this.state);
+      this._spawnParticles(tree.x, 1.6, tree.z, axe.headColor, 5, 5.4);
+    }
 
     if (source === "player") {
+      this.player.chopPunch = 1.0;
       this.onEvent("chop", { tree, damage });
     }
 
@@ -326,7 +424,6 @@ export class GameWorld {
       this.state.stats.treesChopped += 1;
       if (tree.golden) this.state.stats.goldenTreesChopped += 1;
 
-      // Spawn bouncing 3D logs
       const count = zone.logsPerTree;
       for (let i = 0; i < count; i++) {
         const ang = (i / count) * Math.PI * 2 + this.rng() * 0.6;
@@ -343,7 +440,9 @@ export class GameWorld {
           age: 0
         });
       }
-      this._spawnParticles(tree.x, 2.0, tree.z, tree.golden ? [1, 0.9, 0.2] : zone.leafColors[0], 10, 4.8);
+      // Sawdust & leaf burst
+      this._spawnParticles(tree.x, 0.6, tree.z, [0.92, 0.80, 0.56], 8, 3.2);
+      this._spawnParticles(tree.x, 2.2, tree.z, tree.golden ? [1, 0.9, 0.2] : zone.leafColors[0], 10, 4.8);
       this.onEvent("treeFall", { tree, golden: tree.golden, count });
       return true;
     }
@@ -370,7 +469,9 @@ export class GameWorld {
           golden: item.golden
         });
       }
-      this._spawnParticles(SELL_PAD_POS.x, 1.3, SELL_PAD_POS.z, [1.0, 0.86, 0.18], 16, 5.2);
+      // Buzzsaw sparks + golden coin particles!
+      this._spawnParticles(SAWMILL_POS.x, 1.5, SAWMILL_POS.z + 1.6, [1.0, 0.92, 0.36], 14, 5.5);
+      this._spawnParticles(SELL_PAD_POS.x, 1.3, SELL_PAD_POS.z, [1.0, 0.86, 0.18], 14, 4.8);
       this.onEvent("sell", { ...res, x: this.player.x, y: 2.5, z: this.player.z });
       if (res.newlyBillion) {
         this.onEvent("billion", {});
@@ -386,14 +487,18 @@ export class GameWorld {
     this.sawSpin += clampedDt * (6.0 + this.state.millLevel * 1.4);
     this.conveyorOffset = (this.conveyorOffset + clampedDt * (1.8 + this.state.millLevel * 0.35)) % 1.0;
 
-    // 1. Player movement
+    // Decay 1st-person chop punch
+    if (this.player.chopPunch > 0) {
+      this.player.chopPunch = Math.max(0, this.player.chopPunch - clampedDt * 6.5);
+    }
+
+    // 1. Player horizontal movement
     const moveSpeed = getMoveSpeed(this.state);
     let ix = Number(input.moveX) || 0;
     let iz = Number(input.moveZ) || 0;
     const mag = Math.hypot(ix, iz);
 
     if (mag > 0.08) {
-      // Manual movement cancels click-to-move
       this.player.moveTarget = null;
       this.player.targetTreeId = null;
       ix /= Math.max(1, mag);
@@ -419,19 +524,36 @@ export class GameWorld {
       );
       this.player.x = next.x;
       this.player.z = next.z;
-      this.player.yaw = Math.atan2(ix, iz);
+      if (!input.firstPerson) {
+        this.player.yaw = Math.atan2(ix, iz);
+      }
       this.player.walkPhase += clampedDt * moveSpeed * 1.25;
       this.player.speed = moveSpeed;
 
-      // Running dust puffs when wearing upgraded boots
       this.player.dustTimer -= clampedDt;
-      if (this.player.dustTimer <= 0 && (this.state.bootsLevel > 0 || this.rng() < 0.4)) {
-        this.player.dustTimer = 0.22;
+      if (this.player.dustTimer <= 0 && this.player.onGround && (this.state.bootsLevel > 0 || this.rng() < 0.35)) {
+        this.player.dustTimer = 0.24;
         this._spawnParticles(this.player.x, 0.15, this.player.z, [0.92, 0.90, 0.80], 2, 1.5);
       }
     } else {
       this.player.speed = 0;
     }
+
+    // 1b. Vertical jump physics (Space to jump!)
+    if (input.jump && this.player.onGround) {
+      this.player.vy = 8.8;
+      this.player.onGround = false;
+    }
+    if (!this.player.onGround || this.player.y > 0) {
+      this.player.vy -= 24 * clampedDt;
+      this.player.y += this.player.vy * clampedDt;
+      if (this.player.y <= 0) {
+        this.player.y = 0;
+        this.player.vy = 0;
+        this.player.onGround = true;
+      }
+    }
+
     this.state.playerPos = { x: this.player.x, z: this.player.z };
 
     // 2. Check pads & locked gates
@@ -450,7 +572,6 @@ export class GameWorld {
       this.sellBurstCooldown = 0.35;
     }
 
-    // Nearby locked gate check
     this.player.nearGateZoneId = null;
     for (let i = 1; i < ZONES.length; i++) {
       if (this.state.unlockedZones[i]) continue;
@@ -461,7 +582,7 @@ export class GameWorld {
       }
     }
 
-    // 3. Auto-chop & manual chop
+    // 3. Auto-chop & manual chop (prioritizes aimedTreeId in 1st-person!)
     this.player.chopCooldown = Math.max(0, this.player.chopCooldown - clampedDt);
     const axe = getAxe(this.state);
     if (this.player.swinging) {
@@ -472,17 +593,24 @@ export class GameWorld {
       }
     }
 
-    const wantChop = Boolean(input.chop) || this.state.settings.autoChop !== false;
+    const manualChop = Boolean(input.chop);
+    const wantChop = manualChop || this.state.settings.autoChop !== false;
     if (wantChop && this.player.chopCooldown <= 0) {
       let target = null;
-      if (this.player.targetTreeId) {
+      if (input.aimedTreeId) {
+        const t = this.trees.find((tr) => tr.id === input.aimedTreeId);
+        if (t && t.state === "alive" && Math.hypot(t.x - this.player.x, t.z - this.player.z) < 6.2) {
+          target = t;
+        }
+      }
+      if (!target && this.player.targetTreeId) {
         const t = this.trees.find((tr) => tr.id === this.player.targetTreeId);
-        if (t && t.state === "alive" && Math.hypot(t.x - this.player.x, t.z - this.player.z) < 3.6) {
+        if (t && t.state === "alive" && Math.hypot(t.x - this.player.x, t.z - this.player.z) < 3.8) {
           target = t;
         }
       }
       if (!target) {
-        let bestD2 = 3.5 * 3.5;
+        let bestD2 = 3.8 * 3.8;
         for (let i = 0; i < this.trees.length; i++) {
           const t = this.trees[i];
           if (t.state !== "alive" || !this.state.unlockedZones[t.zoneId]) continue;
@@ -496,15 +624,22 @@ export class GameWorld {
         }
       }
       if (target) {
-        this.player.yaw = Math.atan2(target.x - this.player.x, target.z - this.player.z);
+        if (!input.firstPerson) {
+          this.player.yaw = Math.atan2(target.x - this.player.x, target.z - this.player.z);
+        }
         this.player.swinging = true;
         this.player.swingProgress = 0;
         this.player.chopCooldown = axe.swingTime;
         this.damageTree(target, axe.damage, "player");
+      } else if (manualChop) {
+        // Air swing animation on manual click in 1st-person!
+        this.player.swinging = true;
+        this.player.swingProgress = 0;
+        this.player.chopCooldown = axe.swingTime;
       }
     }
 
-    // 4. Update trees (shake, falling, regrow, golden sparkles)
+    // 4. Update trees
     for (let i = 0; i < this.trees.length; i++) {
       const t = this.trees[i];
       if (t.shake > 0) t.shake = Math.max(0, t.shake - clampedDt);
@@ -515,8 +650,8 @@ export class GameWorld {
         if (t.golden && this.state.unlockedZones[t.zoneId]) {
           t.sparkleTimer -= clampedDt;
           if (t.sparkleTimer <= 0) {
-            t.sparkleTimer = 0.75 + this.rng() * 0.6;
-            this._spawnParticles(t.x + (this.rng() - 0.5) * 1.6, 2.2 + this.rng() * 1.6, t.z + (this.rng() - 0.5) * 1.6, [1.0, 0.90, 0.25], 1, 1.4);
+            t.sparkleTimer = 0.7 + this.rng() * 0.6;
+            this._spawnParticles(t.x + (this.rng() - 0.5) * 1.6, 2.2 + this.rng() * 1.6, t.z + (this.rng() - 0.5) * 1.6, [1.0, 0.92, 0.28], 1, 1.4);
           }
         }
       } else if (t.state === "falling") {
@@ -538,14 +673,13 @@ export class GameWorld {
       }
     }
 
-    // 5. Update dropped 3D logs (bounce + magnetize to backpack!)
+    // 5. Dropped 3D logs
     const bagCap = getBagCapacity(this.state);
     const hasSpace = this.state.bag.length < bagCap || (this.state.autoSellerOwned && this.state.autoSellerEnabled);
     for (let i = this.droppedLogs.length - 1; i >= 0; i--) {
       const log = this.droppedLogs[i];
       log.age += clampedDt;
       log.rot += clampedDt * 2.4;
-      // Gravity & ground bounce
       log.vy -= 14 * clampedDt;
       log.x += log.vx * clampedDt;
       log.y += log.vy * clampedDt;
@@ -557,18 +691,17 @@ export class GameWorld {
         log.vz *= 0.7;
       }
 
-      // Magnetize toward player
       const dx = this.player.x - log.x;
       const dz = this.player.z - log.z;
       const d = Math.hypot(dx, dz);
-      if (hasSpace && log.age > 0.16 && d < 7.5) {
-        const pull = 14 + (7.5 - d) * 2.2;
+      if (hasSpace && log.age > 0.16 && d < 7.8) {
+        const pull = 14 + (7.8 - d) * 2.2;
         log.x += (dx / Math.max(0.1, d)) * pull * clampedDt;
         log.z += (dz / Math.max(0.1, d)) * pull * clampedDt;
         log.y += (1.5 - log.y) * 6 * clampedDt;
       }
 
-      if (hasSpace && log.age > 0.18 && d < 1.35) {
+      if (hasSpace && log.age > 0.18 && d < 1.45) {
         const res = addLogToBag(this.state, log.zoneId, log.golden, 1);
         this.droppedLogs.splice(i, 1);
         if (res.autoSold > 0) {
@@ -594,19 +727,17 @@ export class GameWorld {
       }
     }
 
-    // 6. Update flying sell logs
+    // 6. Flying sell logs
     for (let i = this.flyingLogs.length - 1; i >= 0; i--) {
       const fl = this.flyingLogs[i];
       fl.t += clampedDt / fl.duration;
-      if (fl.t >= 1) {
-        this.flyingLogs.splice(i, 1);
-      }
+      if (fl.t >= 1) this.flyingLogs.splice(i, 1);
     }
 
-    // 7. Update 3D Woodcutter Helpers
+    // 7. Helpers
     this._updateHelpers(clampedDt);
 
-    // 8. Update 3D Log Tractor / Truck
+    // 8. Log Tractor / Truck
     if (this.state.truckLevel > 0) {
       const prevAngle = this.truck.angle;
       const truckSpeed = 0.34 + this.state.truckLevel * 0.04;
@@ -622,7 +753,6 @@ export class GameWorld {
       this.truck.z = nz;
       this.truck.wheelSpin += clampedDt * 8;
       this.truck.depositFlash = Math.max(0, this.truck.depositFlash - clampedDt);
-      // Pass near Sawmill at angle ~ 3*PI/2
       const depositAng = Math.PI * 1.5;
       if (prevAngle < depositAng && this.truck.angle >= depositAng) {
         this.truck.depositFlash = 0.8;
@@ -630,17 +760,16 @@ export class GameWorld {
       }
     }
 
-    // 9. Update 3D Golden Harvest Drone
+    // 9. Golden Harvest Drone
     if (this.state.droneLevel > 0) {
       const orbitAng = this.time * 1.8;
-      const desiredX = this.player.x + Math.cos(orbitAng) * 2.6;
-      const desiredZ = this.player.z + Math.sin(orbitAng) * 2.6;
+      const desiredX = this.player.x + Math.cos(orbitAng) * 2.8;
+      const desiredZ = this.player.z + Math.sin(orbitAng) * 2.8;
       this.drone.x += (desiredX - this.drone.x) * Math.min(1, clampedDt * 4);
       this.drone.z += (desiredZ - this.drone.z) * Math.min(1, clampedDt * 4);
       this.drone.y = 3.8 + Math.sin(this.time * 3.5) * 0.28;
       this.drone.rotorSpin += clampedDt * 24;
       this.drone.zapTimer -= clampedDt;
-      // Zap nearest living tree within 9 units
       let zapTree = null;
       let bestD2 = 81;
       for (let i = 0; i < this.trees.length; i++) {
@@ -663,7 +792,7 @@ export class GameWorld {
       this.drone.beamTarget = null;
     }
 
-    // 10. Passive income from Helpers, Truck, Drone
+    // 10. Passive income
     const passivePerSec = getPassiveIncomePerSec(this.state);
     if (passivePerSec > 0) {
       this.passiveAccum += passivePerSec * clampedDt;
@@ -675,7 +804,52 @@ export class GameWorld {
       }
     }
 
-    // 11. Update particles & clouds
+    // 11. Chimney smoke puffs & ambient biome particles
+    this.smokeTimer -= clampedDt;
+    if (this.smokeTimer <= 0) {
+      this.smokeTimer = 0.48;
+      if (this.smokePuffs.length < 18) {
+        this.smokePuffs.push({
+          x: SAWMILL_POS.x + 3.2,
+          y: 6.1,
+          z: SAWMILL_POS.z - 1.6,
+          vx: 0.45 + this.rng() * 0.35,
+          vy: 1.2 + this.rng() * 0.4,
+          vz: (this.rng() - 0.5) * 0.3,
+          size: 0.45,
+          life: 3.4,
+          maxLife: 3.4
+        });
+      }
+    }
+    for (let i = this.smokePuffs.length - 1; i >= 0; i--) {
+      const sp = this.smokePuffs[i];
+      sp.life -= clampedDt;
+      if (sp.life <= 0) {
+        this.smokePuffs.splice(i, 1);
+        continue;
+      }
+      sp.x += sp.vx * clampedDt;
+      sp.y += sp.vy * clampedDt;
+      sp.z += sp.vz * clampedDt;
+      sp.size += clampedDt * 0.32;
+    }
+
+    const q = this.state.settings?.quality || "balanced";
+    this.ambientTimer -= clampedDt;
+    if (q !== "lite" && this.ambientTimer <= 0) {
+      this.ambientTimer = q === "high" ? 0.18 : 0.32;
+      // Autumn leaves in Maple Woods or glowing motes in Crystal/Golden zones
+      if (this.player.x > 22) {
+        this._spawnParticles(this.player.x + (this.rng() - 0.5) * 14, 5.5, this.player.z + (this.rng() - 0.5) * 14, [0.96, 0.48, 0.12], 1, 0.6);
+      } else if (this.player.z > 56) {
+        this._spawnParticles(this.player.x + (this.rng() - 0.5) * 14, 3.2, this.player.z + (this.rng() - 0.5) * 14, [1.0, 0.90, 0.25], 1, 0.8);
+      } else if (this.player.z > 27) {
+        this._spawnParticles(this.player.x + (this.rng() - 0.5) * 14, 3.0, this.player.z + (this.rng() - 0.5) * 14, [0.22, 0.96, 0.96], 1, 0.8);
+      }
+    }
+
+    // 12. Update particles & clouds
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= clampedDt;
@@ -692,7 +866,7 @@ export class GameWorld {
     for (let i = 0; i < this.clouds.length; i++) {
       const c = this.clouds[i];
       c.x += c.speed * clampedDt;
-      if (c.x > 75) c.x = -75;
+      if (c.x > 80) c.x = -80;
     }
   }
 
@@ -703,7 +877,6 @@ export class GameWorld {
       if (h.state === "seek") {
         let target = this.trees.find((t) => t.id === h.targetTreeId && t.state === "alive");
         if (!target) {
-          // Pick a living tree in unlocked zones (preferring closer/higher zones)
           const candidates = this.trees.filter((t) => t.state === "alive" && this.state.unlockedZones[t.zoneId]);
           if (candidates.length > 0) {
             target = candidates[(Math.floor(this.time * 7) + i * 5) % candidates.length];

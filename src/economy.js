@@ -44,7 +44,10 @@ export function createInitialState() {
     settings: {
       autoChop: true,
       muted: false,
-      quality: "balanced" // "lite" | "balanced" | "high"
+      quality: "balanced", // "lite" | "balanced" | "high"
+      cameraMode: "first", // "first" | "third"
+      mouseSensitivity: 1.0,
+      invertY: false
     },
     playerPos: { x: 0, z: 4.5 }
   };
@@ -313,6 +316,14 @@ export function deserializeState(raw) {
       if (["lite", "balanced", "high"].includes(parsed.settings.quality)) {
         base.settings.quality = parsed.settings.quality;
       }
+      if (parsed.settings.cameraMode === "first" || parsed.settings.cameraMode === "third") {
+        base.settings.cameraMode = parsed.settings.cameraMode;
+      }
+      const sens = Number(parsed.settings.mouseSensitivity);
+      if (Number.isFinite(sens)) {
+        base.settings.mouseSensitivity = Math.max(0.25, Math.min(2.5, sens));
+      }
+      base.settings.invertY = Boolean(parsed.settings.invertY);
     }
     if (parsed.playerPos && typeof parsed.playerPos === "object") {
       const px = Number(parsed.playerPos.x);

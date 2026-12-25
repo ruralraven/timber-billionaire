@@ -1,18 +1,16 @@
-# 🌲 Timber Billionaire 3D
+# 🌲 Timber Billionaire 3D (v2 — First-Person & Detailed World)
 
-A bright, kid-safe **3D wood-chopping tycoon** web game built with pure WebGL1 and vanilla ES modules — zero external dependencies, instant load on Desktop, Raspberry Pi, and iPhone!
+A bright, kid-safe **First-Person & Third-Person 3D wood-chopping tycoon** web game built with pure WebGL1, procedural canvas textures, and vanilla ES modules — zero external dependencies, instant load on Desktop, Raspberry Pi, and iPhone!
 
 **Play Live:** https://ruralraven.github.io/timber-billionaire/
 
-## Features
-- **5 Unlockable 3D Forest Zones:** Sunny Pine Grove, Autumn Maple Woods, Birch Ridge, Crystal Redwood Valley, and Golden Billionaire Forest — with rare **5× Golden Trees**!
-- **Juicy 3D Chopping & Hauling:** Chop trees with wood chips, mini HP bars, tipping trees, bouncing 3D logs, and a towering log stack on your lumberjack's backpack.
-- **3D Sawmill Depot:** Glowing Sell Pad, spinning buzzsaws, moving conveyor belt, growing log yard, and visual sawmill upgrades.
-- **Upgrades & Animated 3D Crew:** 8 Axes/Saws (Wood Hatchet → Cosmic Plasma Saw), Backpack Capacity, Speed Boots, Sawmill Value Multiplier, 3D Woodcutter Helpers, Log Tractor/Truck, Golden Harvest Drone, and Auto-Seller Beam.
-- **Race to $1,000,000,000:** Track your progress on the Billionaire Goal Bar, earn the **3D Golden Crown**, and Prestige for **2× Forever Cash!**
+## What's New in v2
+- **First-Person Mode (Default!) + 3rd-Person Toggle (`V`):** Smooth non-inverted mouse look (Pointer Lock + instant no-drag hover look + touch drag), center crosshair with live tree HP & wood value readout, `Space` to jump, and a dedicated **3D First-Person Held Tool + Flannel Arm** for all 8 uniquely modeled tool tiers (Wood Hatchet → Gas Chainsaw → Laser Cutter → Plasma Harvester → Cosmic Plasma Saw).
+- **Rich Procedural Textures & Detailed 3D World:** 512×512 procedural WebGL1 texture atlas (bark, birch bark, concentric cut-stump wood rings, foliage, timber planks, roof shingles, cobblestones, chimney bricks, brushed metal, crystal facets, golden shimmer, flannel plaid, water ripples, marble), flared tree roots & side branches, sparkling forest creek & wooden footbridge, glowing lantern posts, trail signposts, brick sawmill chimney with rising smoke puffs, mushrooms, wildflowers, fallen mossy logs, and a scenic mountain ring.
 
 ## Controls
-- **Move:** `WASD`, Arrow keys, Touch Thumbstick, or click/tap any tree to walk & chop
-- **Chop:** Auto-chop ON by default near trees (or hold `Space`)
-- **Camera:** `Q`/`E` or Right-Drag to rotate, Scroll or `+`/`-` to zoom
+- **Look Around:** Move mouse (click to lock pointer) or drag right side on touch screens (Sensitivity & Invert Y in Menu)
+- **Move & Jump:** `WASD` / Arrow keys / Touch Thumbstick, `Space` to jump
+- **Chop:** Left-click (or hold) + Auto-Chop ON by default near trees
+- **Camera Toggle:** `V` or top-right **`1st Person` / `3rd Person`** button
 - **Shop & Menu:** `U` for Upgrade Shop, `Esc`/`P` for Pause Menu

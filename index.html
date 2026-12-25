@@ -9,6 +9,16 @@
 <body>
   <canvas id="game-canvas" aria-label="Timber Billionaire 3D World"></canvas>
   <div id="world-labels" aria-hidden="false"></div>
+
+  <!-- First-Person Crosshair & Aimed Tree Readout -->
+  <div id="fp-crosshair-wrap" class="hidden" aria-hidden="true">
+    <div id="fp-crosshair"></div>
+    <div id="fp-target" class="hidden">
+      <div id="fp-target-name">Pine Tree</div>
+      <div class="fp-target-bar"><div id="fp-target-fill"></div></div>
+      <div id="fp-target-val">$6/log</div>
+    </div>
+  </div>
   <canvas id="confetti-canvas" class="hidden"></canvas>
 
   <!-- Minimal Top HUD -->
@@ -47,6 +57,7 @@
         <span id="shop-dot" class="dot hidden"></span>
       </button>
       <button id="btn-sound" class="hud-btn icon-btn" type="button" title="Toggle Sound">🔊</button>
+      <button id="btn-cam" class="hud-btn" type="button" title="Switch Camera (V)">1st Person</button>
       <button id="btn-quality" class="hud-btn" type="button" title="Graphics Quality">Balanced</button>
       <button id="btn-menu" class="hud-btn icon-btn" type="button" title="Pause Menu">☰</button>
     </div>
@@ -72,7 +83,7 @@
         <button id="btn-play" class="big-btn gold-btn" type="button">▶ PLAY</button>
         <button id="btn-continue" class="big-btn green-btn hidden" type="button">▶ CONTINUE</button>
       </div>
-      <p class="title-controls">WASD / Arrows / Touch Stick to move • Click or tap trees to chop • Q/E or Right-Drag to rotate camera</p>
+      <p class="title-controls">Move mouse to look around • WASD + Space to walk &amp; jump • Click to chop • Press V for 1st/3rd Person</p>
     </div>
   </section>
 
@@ -106,6 +117,21 @@
       <div class="pause-body">
         <button id="btn-resume" class="big-btn green-btn" type="button">▶ Resume Game</button>
         <div class="setting-row">
+          <span>Camera View (V)</span>
+          <button id="btn-pause-cam" class="toggle-btn" type="button">1st Person</button>
+        </div>
+        <div class="setting-row">
+          <span>Mouse Sensitivity</span>
+          <div class="slider-wrap">
+            <input id="input-sens" type="range" min="0.3" max="2.2" step="0.1" value="1.0" />
+            <span id="sens-val">1.0×</span>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>Invert Mouse Y</span>
+          <button id="btn-invert-y" class="toggle-btn" type="button">OFF</button>
+        </div>
+        <div class="setting-row">
           <span>Auto-Chop Near Trees</span>
           <button id="btn-autochop" class="toggle-btn" type="button">ON</button>
         </div>
@@ -122,7 +148,7 @@
           <button id="btn-warp-mill" class="toggle-btn" type="button">🏠 Sawmill</button>
         </div>
         <div class="controls-box">
-          <strong>Controls:</strong> Move with <code>WASD</code> / Arrows / Thumbstick • Tap any tree to walk &amp; chop • <code>Space</code> chop • <code>U</code> Shop • <code>Q</code>/<code>E</code> or Right-Drag orbit • Scroll / <code>+</code><code>-</code> zoom
+          <strong>Controls:</strong> Move mouse to look (click to lock pointer) • <code>WASD</code>/Arrows move • <code>Space</code> jump • Left-click chop (Auto-Chop ON) • <code>V</code> 1st/3rd Person • <code>U</code> Shop • <code>Esc</code>/<code>P</code> Menu
         </div>
         <button id="btn-reset-save" class="danger-btn" type="button">🗑️ Reset Save</button>
       </div>

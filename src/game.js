@@ -1,6 +1,7 @@
-// Timber Billionaire — Main Game Controller, UI, Input, Confetti & Auto-Save
+// Timber Billionaire v2 — Main Game Controller (First-Person Default, Smooth Mouse Look, Detailed World)
 
 import { SoundEngine } from "./audio.js";
+import { applyMouseLook, getCameraBasis, getCameraRelativeMove } from "./camera.js";
 import {
   AUTO_SELLER_COST,
   AXES,
@@ -27,7 +28,7 @@ import {
   getAxe,
   getBagCapacity,
   getBagValue,
-  getMillMultiplier,
+  getLogSellValue,
   getPassiveIncomePerSec,
   hasAnyAffordableUpgrade,
   serializeState
@@ -47,6 +48,13 @@ const touchStickEl = document.getElementById("touch-stick");
 const touchKnobEl = document.getElementById("touch-knob");
 const contextBarEl = document.getElementById("context-bar");
 const contextBtnEl = document.getElementById("btn-context");
+
+const fpCrosshairWrapEl = document.getElementById("fp-crosshair-wrap");
+const fpCrosshairEl = document.getElementById("fp-crosshair");
+const fpTargetEl = document.getElementById("fp-target");
+const fpTargetNameEl = document.getElementById("fp-target-name");
+const fpTargetFillEl = document.getElementById("fp-target-fill");
+const fpTargetValEl = document.getElementById("fp-target-val");
 
 const hudCashEl = document.getElementById("hud-cash");
 const hudRateEl = document.getElementById("hud-rate");
@@ -121,6 +129,7 @@ function handleWorldEvent(type, payload) {
 let world = new GameWorld(state, handleWorldEvent);
 sound.setMuted(state.settings.muted);
 renderer.setQuality(state.settings.quality);
+renderer.setCameraMode(state.settings.cameraMode || "first");
 
 if (hasSave && (state.lifetimeEarned > 0 || state.stats.treesChopped > 0)) {
   document.getElementById("btn-continue").classList.remove("hidden");
@@ -134,7 +143,7 @@ function saveNow() {
   }
 }
 
-// Persistent world badges (Sell Pad, Upgrade Pad, Locked Gates)
+// Persistent world badges
 const padSellEl = document.createElement("div");
 padSellEl.className = "world-badge badge-sell";
 padSellEl.textContent = "💰 SELL PAD";
@@ -165,8 +174,13 @@ const keys = new Set();
 let touchVec = { x: 0, z: 0 };
 let stickActive = false;
 let stickPointerId = null;
+let leftMouseHeld = false;
 let rightDragActive = false;
-let rightDragLastX = 0;
+let lastMouseX = null;
+let lastMouseY = null;
+let touchLookId = null;
+let touchLookLastX = 0;
+let touchLookLastY = 0;
 
 function isTouchDevice() {
   return "ontouchstart" in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 720;
@@ -180,11 +194,43 @@ function updateTouchStickVisibility() {
   }
 }
 
+function updateCrosshairVisibility() {
+  const show = started && !shopOpen && !paused && renderer.cameraMode === "first";
+  fpCrosshairWrapEl.classList.toggle("hidden", !show);
+}
+
+function applyLookDelta(dx, dy) {
+  const next = applyMouseLook(
+    renderer.fpYaw,
+    renderer.fpPitch,
+    dx,
+    dy,
+    state.settings.mouseSensitivity ?? 1.0,
+    Boolean(state.settings.invertY)
+  );
+  renderer.fpYaw = next.yaw;
+  renderer.fpPitch = next.pitch;
+}
+
+function toggleCameraMode() {
+  const nextMode = renderer.cameraMode === "first" ? "third" : "first";
+  state.settings.cameraMode = nextMode;
+  renderer.setCameraMode(nextMode);
+  if (nextMode === "third" && document.pointerLockElement === canvas) {
+    document.exitPointerLock?.();
+  }
+  syncSettingsButtons();
+  updateCrosshairVisibility();
+  saveNow();
+}
+
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   keys.add(k);
   if (!started) return;
-  if (k === "u") {
+  if (k === "v") {
+    toggleCameraMode();
+  } else if (k === "u") {
     if (shopOpen) closeShop();
     else openShop();
   } else if (k === "escape" || k === "p") {
@@ -207,36 +253,91 @@ canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("pointerdown", (e) => {
   if (!started || shopOpen || paused) return;
   sound.unlock();
-  if (e.button === 2) {
-    rightDragActive = true;
-    rightDragLastX = e.clientX;
+
+  if (e.pointerType === "touch") {
+    touchLookId = e.pointerId;
+    touchLookLastX = e.clientX;
+    touchLookLastY = e.clientY;
     return;
   }
-  const hit = renderer.screenToGround(e.clientX, e.clientY);
-  if (!hit) return;
-  const tree = world.findTreeAtPoint(hit.x, hit.z, 2.8);
-  if (tree) {
-    world.setMoveTarget(tree.x, tree.z, tree.id);
+
+  if (e.button === 2) {
+    rightDragActive = true;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    return;
+  }
+
+  if (renderer.cameraMode === "first") {
+    leftMouseHeld = true;
+    // Request Pointer Lock smoothly if supported & not already locked
+    if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+      try { canvas.requestPointerLock(); } catch {}
+    }
   } else {
-    world.setMoveTarget(hit.x, hit.z, null);
+    // 3rd-person click-to-walk & chop
+    const hit = renderer.screenToGround(e.clientX, e.clientY);
+    if (!hit) return;
+    const tree = world.findTreeAtPoint(hit.x, hit.z, 2.8);
+    if (tree) world.setMoveTarget(tree.x, tree.z, tree.id);
+    else world.setMoveTarget(hit.x, hit.z, null);
   }
 });
 
 window.addEventListener("pointermove", (e) => {
-  if (rightDragActive) {
-    const dx = e.clientX - rightDragLastX;
-    rightDragLastX = e.clientX;
-    renderer.orbit(-dx * 0.008);
+  if (!started || shopOpen || paused) return;
+
+  if (e.pointerType === "touch") {
+    if (e.pointerId === touchLookId) {
+      const dx = e.clientX - touchLookLastX;
+      const dy = e.clientY - touchLookLastY;
+      touchLookLastX = e.clientX;
+      touchLookLastY = e.clientY;
+      applyLookDelta(dx * 1.4, dy * 1.4);
+    }
+    return;
+  }
+
+  if (renderer.cameraMode === "first") {
+    if (document.pointerLockElement === canvas) {
+      applyLookDelta(e.movementX || 0, e.movementY || 0);
+    } else if (e.target === canvas) {
+      // Instant no-drag hover mouse look when unlocked!
+      if (lastMouseX !== null && lastMouseY !== null) {
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        if (Math.abs(dx) < 160 && Math.abs(dy) < 160) {
+          applyLookDelta(dx, dy);
+        }
+      }
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    }
+  } else if (rightDragActive) {
+    const dx = e.clientX - (lastMouseX ?? e.clientX);
+    lastMouseX = e.clientX;
+    renderer.orbit(dx * 0.008);
   }
 });
 
-window.addEventListener("pointerup", () => {
-  rightDragActive = false;
+window.addEventListener("pointerup", (e) => {
+  if (e.pointerType === "touch" && e.pointerId === touchLookId) {
+    touchLookId = null;
+  }
+  if (e.button === 0) leftMouseHeld = false;
+  if (e.button === 2) rightDragActive = false;
+});
+
+canvas.addEventListener("pointerleave", () => {
+  lastMouseX = null;
+  lastMouseY = null;
 });
 
 canvas.addEventListener("wheel", (e) => {
   if (!started || shopOpen || paused) return;
-  renderer.zoom(e.deltaY > 0 ? 1.8 : -1.8);
+  if (renderer.cameraMode === "third") {
+    renderer.zoom(e.deltaY > 0 ? 1.8 : -1.8);
+  }
 }, { passive: true });
 
 // Virtual Thumbstick
@@ -277,7 +378,8 @@ function updateStickFromEvent(e) {
     dy = (dy / d) * maxR;
   }
   touchKnobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-  touchVec = { x: dx / maxR, z: dy / maxR };
+  // Up on stick = forward (+1), right on stick = right (+1)
+  touchVec = { x: dx / maxR, z: -dy / maxR };
 }
 
 // Shop & Upgrades
@@ -301,15 +403,20 @@ function attemptBuy(kind) {
 function openShop(tab = activeShopTab) {
   activeShopTab = tab;
   shopOpen = true;
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   shopModalEl.classList.remove("hidden");
   updateTouchStickVisibility();
+  updateCrosshairVisibility();
   renderShop();
 }
 
 function closeShop() {
   shopOpen = false;
+  lastMouseX = null;
+  lastMouseY = null;
   shopModalEl.classList.add("hidden");
   updateTouchStickVisibility();
+  updateCrosshairVisibility();
 }
 
 function renderShop() {
@@ -442,12 +549,11 @@ function renderShop() {
   }
 }
 
-// Goal bar log-scaled progress so every milestone ($1K -> $100K -> $1M -> $100M -> $1B) feels rewarding
 function computeGoalPercent(cash) {
   if (cash <= 0) return 0;
   if (cash >= BILLION) return 100;
-  const logMin = 1.5; // ~$31
-  const logMax = 9.0; // $1B
+  const logMin = 1.5;
+  const logMax = 9.0;
   const pct = ((Math.log10(Math.max(1, cash)) - logMin) / (logMax - logMin)) * 100;
   return Math.max(1, Math.min(99.5, pct));
 }
@@ -469,10 +575,8 @@ function updateHud() {
 
   hudGoalTextEl.textContent = `${formatMoney(state.cash)} / $1.00B`;
   hudGoalFillEl.style.width = computeGoalPercent(state.cash).toFixed(1) + "%";
-
   shopDotEl.classList.toggle("hidden", !hasAnyAffordableUpgrade(state));
 
-  // Context action button
   const bagVal = getBagValue(state);
   if (world.player.nearGateZoneId !== null) {
     const z = ZONES[world.player.nearGateZoneId];
@@ -489,12 +593,31 @@ function updateHud() {
   } else if (state.bag.length >= cap && !(state.autoSellerOwned && state.autoSellerEnabled)) {
     contextBtnEl.textContent = `🪵 Bag Full! Return to Sawmill (+${formatMoney(bagVal)})`;
     contextAction = () => {
-      world.setMoveTarget(SELL_PAD_POS.x, SELL_PAD_POS.z, null);
+      world.player.x = 0;
+      world.player.z = 0.2;
+      world.player.moveTarget = null;
     };
     contextBarEl.classList.remove("hidden");
   } else {
     contextAction = null;
     contextBarEl.classList.add("hidden");
+  }
+}
+
+function updateCrosshairTarget(aimedTree) {
+  if (renderer.cameraMode !== "first" || !started || shopOpen || paused) return;
+  if (aimedTree) {
+    fpCrosshairEl.classList.add("targeted");
+    fpTargetEl.classList.remove("hidden");
+    const zone = ZONES[aimedTree.zoneId];
+    const label = aimedTree.golden ? `✨ Golden ${zone.shortName} Tree` : `${zone.shortName} Tree`;
+    fpTargetNameEl.textContent = label;
+    fpTargetFillEl.style.width = Math.max(0, Math.min(100, (aimedTree.hp / aimedTree.maxHp) * 100)).toFixed(0) + "%";
+    const val = getLogSellValue(state, aimedTree.zoneId, aimedTree.golden);
+    fpTargetValEl.textContent = `${formatMoney(val)}/log • ${zone.logsPerTree} logs`;
+  } else {
+    fpCrosshairEl.classList.remove("targeted");
+    fpTargetEl.classList.add("hidden");
   }
 }
 
@@ -531,13 +654,12 @@ function updateWorldLabels(dt) {
     placeBadge(el, z.gate.x, 5.2, z.gate.z);
   }
 
-  // Mini HP bars on damaged living trees
   let hpIdx = 0;
   for (let i = 0; i < world.trees.length; i++) {
     const t = world.trees[i];
     if (t.state !== "alive" || t.hp >= t.maxHp) continue;
     const p = renderer.projectToScreen(t.x, 4.4 * t.scale, t.z);
-    if (!p.visible) continue;
+    if (!p.visible || p.y < hudSafeTop) continue;
     let bar = treeHpPool[hpIdx];
     if (!bar) {
       const wrap = document.createElement("div");
@@ -559,7 +681,6 @@ function updateWorldLabels(dt) {
     treeHpPool[i].wrap.style.display = "none";
   }
 
-  // Floating +$ popups
   for (let i = floatingPops.length - 1; i >= 0; i--) {
     const fp = floatingPops[i];
     fp.age += dt;
@@ -580,10 +701,10 @@ function updateWorldLabels(dt) {
   }
 }
 
-// Billionaire Celebration & Confetti
 function triggerBillionCelebration() {
   if (state.billionCelebrated) return;
   state.billionCelebrated = true;
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   saveNow();
   sound.playBillionFanfare();
   startConfetti();
@@ -641,14 +762,20 @@ function updateConfetti(dt) {
   }
 }
 
-// Pause Menu & Settings Controls
 function syncSettingsButtons() {
   const qLabel = state.settings.quality.charAt(0).toUpperCase() + state.settings.quality.slice(1);
+  const camLabel = renderer.cameraMode === "first" ? "1st Person" : "3rd Person";
+  document.getElementById("btn-cam").textContent = camLabel;
+  document.getElementById("btn-pause-cam").textContent = camLabel;
   document.getElementById("btn-quality").textContent = qLabel;
   document.getElementById("btn-pause-quality").textContent = qLabel;
   document.getElementById("btn-sound").textContent = state.settings.muted ? "🔇" : "🔊";
   document.getElementById("btn-pause-sound").textContent = state.settings.muted ? "OFF" : "ON";
   document.getElementById("btn-autochop").textContent = state.settings.autoChop ? "ON" : "OFF";
+  document.getElementById("btn-invert-y").textContent = state.settings.invertY ? "ON" : "OFF";
+  const sens = Number(state.settings.mouseSensitivity ?? 1.0);
+  document.getElementById("input-sens").value = String(sens);
+  document.getElementById("sens-val").textContent = sens.toFixed(1) + "×";
 }
 
 function cycleQuality() {
@@ -669,16 +796,21 @@ function toggleSound() {
 
 function openPause() {
   paused = true;
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   resetConfirm = false;
   document.getElementById("btn-reset-save").textContent = "🗑️ Reset Save";
   pauseModalEl.classList.remove("hidden");
   updateTouchStickVisibility();
+  updateCrosshairVisibility();
 }
 
 function closePause() {
   paused = false;
+  lastMouseX = null;
+  lastMouseY = null;
   pauseModalEl.classList.add("hidden");
   updateTouchStickVisibility();
+  updateCrosshairVisibility();
 }
 
 function startGame(fresh = false) {
@@ -686,6 +818,9 @@ function startGame(fresh = false) {
   if (fresh) {
     state = createInitialState();
     world = new GameWorld(state, handleWorldEvent);
+    renderer.setCameraMode("first");
+    renderer.fpYaw = 0;
+    renderer.fpPitch = -0.06;
     saveNow();
   }
   started = true;
@@ -694,11 +829,14 @@ function startGame(fresh = false) {
   syncSettingsButtons();
   updateHud();
   updateTouchStickVisibility();
+  updateCrosshairVisibility();
 }
 
 // Wire Buttons
 document.getElementById("btn-play").addEventListener("click", () => startGame(hasSave ? false : true));
 document.getElementById("btn-continue").addEventListener("click", () => startGame(false));
+document.getElementById("btn-cam").addEventListener("click", toggleCameraMode);
+document.getElementById("btn-pause-cam").addEventListener("click", toggleCameraMode);
 document.getElementById("btn-shop").addEventListener("click", () => (shopOpen ? closeShop() : openShop()));
 document.getElementById("btn-close-shop").addEventListener("click", closeShop);
 document.getElementById("btn-sound").addEventListener("click", toggleSound);
@@ -708,6 +846,16 @@ document.getElementById("btn-pause-quality").addEventListener("click", cycleQual
 document.getElementById("btn-menu").addEventListener("click", openPause);
 document.getElementById("btn-close-pause").addEventListener("click", closePause);
 document.getElementById("btn-resume").addEventListener("click", closePause);
+document.getElementById("btn-invert-y").addEventListener("click", () => {
+  state.settings.invertY = !state.settings.invertY;
+  syncSettingsButtons();
+  saveNow();
+});
+document.getElementById("input-sens").addEventListener("input", (e) => {
+  state.settings.mouseSensitivity = Number(e.target.value) || 1.0;
+  syncSettingsButtons();
+  saveNow();
+});
 document.getElementById("btn-autochop").addEventListener("click", () => {
   state.settings.autoChop = !state.settings.autoChop;
   syncSettingsButtons();
@@ -717,6 +865,7 @@ document.getElementById("btn-warp-mill").addEventListener("click", () => {
   world.player.x = 0;
   world.player.z = 2.0;
   world.player.moveTarget = null;
+  renderer.fpYaw = 0;
   closePause();
 });
 document.getElementById("btn-reset-save").addEventListener("click", () => {
@@ -728,9 +877,13 @@ document.getElementById("btn-reset-save").addEventListener("click", () => {
   try { localStorage.removeItem(SAVE_KEY); } catch {}
   state = createInitialState();
   world = new GameWorld(state, handleWorldEvent);
+  renderer.setCameraMode("first");
+  renderer.fpYaw = 0;
+  renderer.fpPitch = -0.06;
   confettiActive = false;
   confettiCanvas.classList.add("hidden");
   closePause();
+  syncSettingsButtons();
   updateHud();
 });
 
@@ -793,25 +946,36 @@ function tick(now) {
     fpsLast = now;
   }
 
+  let aimedTree = null;
   if (started && !paused) {
-    // Camera orbit with Q / E
-    if (keys.has("q")) renderer.orbit(-dt * 1.8);
-    if (keys.has("e")) renderer.orbit(dt * 1.8);
+    if (keys.has("q")) renderer.orbit(-dt * 1.9);
+    if (keys.has("e")) renderer.orbit(dt * 1.9);
 
-    // Camera-relative movement from WASD / Arrows / Touch Stick
-    let sx = touchVec.x;
-    let sz = touchVec.z;
-    if (keys.has("a") || keys.has("arrowleft")) sx -= 1;
-    if (keys.has("d") || keys.has("arrowright")) sx += 1;
-    if (keys.has("w") || keys.has("arrowup")) sz -= 1;
-    if (keys.has("s") || keys.has("arrowdown")) sz += 1;
+    let forwardInput = touchVec.z;
+    let rightInput = touchVec.x;
+    if (keys.has("w") || keys.has("arrowup")) forwardInput += 1;
+    if (keys.has("s") || keys.has("arrowdown")) forwardInput -= 1;
+    if (keys.has("d") || keys.has("arrowright")) rightInput += 1;
+    if (keys.has("a") || keys.has("arrowleft")) rightInput -= 1;
 
-    const cy = Math.cos(renderer.camYaw);
-    const sy = Math.sin(renderer.camYaw);
-    const moveX = sx * cy + sz * sy;
-    const moveZ = -sx * sy + sz * cy;
+    const mv = getCameraRelativeMove(renderer.fpYaw, forwardInput, rightInput);
+    const isFP = renderer.cameraMode === "first";
+    if (isFP) {
+      const eye = [world.player.x, 1.88 + world.player.y, world.player.z];
+      const basis = getCameraBasis(renderer.fpYaw, renderer.fpPitch);
+      aimedTree = world.findAimedTree(eye, basis.forward, 6.4);
+    }
 
-    world.step(dt, { moveX, moveZ, chop: keys.has(" ") });
+    world.step(dt, {
+      moveX: mv.x,
+      moveZ: mv.z,
+      jump: keys.has(" "),
+      chop: leftMouseHeld,
+      firstPerson: isFP,
+      aimedTreeId: aimedTree ? aimedTree.id : null
+    });
+
+    updateCrosshairTarget(aimedTree);
 
     hudTimer += dt;
     if (hudTimer >= 0.12) {
@@ -824,18 +988,17 @@ function tick(now) {
       saveNow();
     }
   } else {
-    // Gentle background cloud/saw animation on Title screen
     world.time += dt;
     world.sawSpin += dt * 4.0;
     world.conveyorOffset = (world.conveyorOffset + dt * 1.5) % 1.0;
     for (const c of world.clouds) {
       c.x += c.speed * dt;
-      if (c.x > 75) c.x = -75;
+      if (c.x > 80) c.x = -80;
     }
   }
 
   renderer.updateCamera(world, dt, !started);
-  renderer.render(world);
+  renderer.render(world, started);
   updateWorldLabels(dt);
   updateConfetti(dt);
 
@@ -846,19 +1009,47 @@ syncSettingsButtons();
 renderer.resize();
 requestAnimationFrame(tick);
 
-// Clean read-only & test hook for automated browser verification
+// Clean test & verification hook
 window.__TIMBER_GAME__ = {
   getStats: () => ({
     fps: currentFps,
     glErrors: renderer.glErrors,
     vertCount: renderer.mesh.vertCount,
+    vmVertCount: renderer.vmMesh.vertCount,
     cash: state.cash,
     bagCount: state.bag.length,
     bagCap: getBagCapacity(state),
     started,
     shopOpen,
+    cameraMode: renderer.cameraMode,
+    quality: state.settings.quality,
     billionReached: state.billionReached
   }),
+  getCamera: () => ({
+    mode: renderer.cameraMode,
+    yaw: renderer.fpYaw,
+    pitch: renderer.fpPitch,
+    eye: [...renderer.camEye],
+    forward: [...getCameraBasis(renderer.fpYaw, renderer.fpPitch).forward],
+    right: [...getCameraBasis(renderer.fpYaw, renderer.fpPitch).right]
+  }),
+  applyMouseDelta: (dx, dy) => applyLookDelta(dx, dy),
+  setLook: (yaw, pitch) => {
+    renderer.fpYaw = yaw;
+    renderer.fpPitch = pitch;
+    renderer.updateCamera(world, 0.016, false);
+  },
+  setCameraMode: (mode) => {
+    state.settings.cameraMode = mode;
+    renderer.setCameraMode(mode);
+    syncSettingsButtons();
+    updateCrosshairVisibility();
+  },
+  setQuality: (q) => {
+    state.settings.quality = q;
+    renderer.setQuality(q);
+    syncSettingsButtons();
+  },
   getState: () => state,
   getWorld: () => world,
   startGame: (fresh = true) => startGame(fresh),

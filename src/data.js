@@ -161,16 +161,16 @@ export const ZONES = [
   }
 ];
 
-// 8 Axes / Saws (each visually changes your held 3D tool!)
+// 8 Detailed Axes / Saws (each uniquely modeled in 1st-person & 3rd-person!)
 export const AXES = [
-  { id: 0, name: "Wood Hatchet", cost: 0, damage: 1, swingTime: 0.40, headColor: [0.64, 0.45, 0.26], handleColor: [0.46, 0.30, 0.16], style: "axe" },
-  { id: 1, name: "Iron Axe", cost: 65, damage: 2.5, swingTime: 0.36, headColor: [0.76, 0.80, 0.84], handleColor: [0.48, 0.30, 0.16], style: "axe" },
-  { id: 2, name: "Steel Axe", cost: 480, damage: 6, swingTime: 0.32, headColor: [0.52, 0.62, 0.72], handleColor: [0.30, 0.22, 0.16], style: "axe" },
-  { id: 3, name: "Golden Axe", cost: 3_800, damage: 16, swingTime: 0.28, headColor: [1.00, 0.82, 0.18], handleColor: [0.58, 0.26, 0.14], style: "axe" },
-  { id: 4, name: "Diamond Axe", cost: 30_000, damage: 45, swingTime: 0.24, headColor: [0.22, 0.90, 0.96], handleColor: [0.22, 0.28, 0.38], style: "axe" },
-  { id: 5, name: "Turbo Chainsaw", cost: 260_000, damage: 135, swingTime: 0.19, headColor: [0.96, 0.34, 0.12], handleColor: [0.20, 0.22, 0.24], style: "chainsaw" },
-  { id: 6, name: "Laser Cutter", cost: 2_800_000, damage: 420, swingTime: 0.15, headColor: [0.18, 0.96, 0.56], handleColor: [0.22, 0.26, 0.34], style: "laser" },
-  { id: 7, name: "Cosmic Plasma Saw", cost: 28_000_000, damage: 1200, swingTime: 0.12, headColor: [0.84, 0.32, 1.00], handleColor: [0.18, 0.16, 0.32], style: "plasma" }
+  { id: 0, name: "Wood Hatchet", cost: 0, damage: 1, swingTime: 0.40, headColor: [0.68, 0.48, 0.28], handleColor: [0.48, 0.30, 0.16], style: "hatchet" },
+  { id: 1, name: "Iron Axe", cost: 65, damage: 2.5, swingTime: 0.36, headColor: [0.78, 0.82, 0.86], handleColor: [0.54, 0.34, 0.18], style: "iron_axe" },
+  { id: 2, name: "Steel Lumber Axe", cost: 480, damage: 6, swingTime: 0.32, headColor: [0.86, 0.90, 0.96], handleColor: [0.82, 0.18, 0.16], style: "steel_axe" },
+  { id: 3, name: "Double-Bit Axe", cost: 3_800, damage: 16, swingTime: 0.28, headColor: [0.98, 0.82, 0.24], handleColor: [0.42, 0.24, 0.14], style: "double_axe" },
+  { id: 4, name: "Gas Chainsaw", cost: 30_000, damage: 45, swingTime: 0.24, headColor: [0.96, 0.36, 0.10], handleColor: [0.18, 0.20, 0.24], style: "chainsaw" },
+  { id: 5, name: "Laser Cutter", cost: 260_000, damage: 135, swingTime: 0.19, headColor: [0.16, 0.94, 1.00], handleColor: [0.24, 0.28, 0.36], style: "laser" },
+  { id: 6, name: "Plasma Harvester", cost: 2_800_000, damage: 420, swingTime: 0.15, headColor: [0.68, 0.32, 1.00], handleColor: [0.18, 0.22, 0.32], style: "harvester" },
+  { id: 7, name: "Cosmic Plasma Saw", cost: 28_000_000, damage: 1200, swingTime: 0.12, headColor: [1.00, 0.34, 0.86], handleColor: [0.16, 0.12, 0.30], style: "cosmic_saw" }
 ];
 
 // Backpack Capacity
