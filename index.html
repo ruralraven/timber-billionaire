@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Timber Billionaire 3D</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="Timber Billionaire 3D World"></canvas>
+  <div id="world-labels" aria-hidden="false"></div>
+  <canvas id="confetti-canvas" class="hidden"></canvas>
+
+  <!-- Minimal Top HUD -->
+  <header id="hud" class="hidden">
+    <div class="hud-left">
+      <div class="pill cash-pill">
+        <span class="pill-icon">💰</span>
+        <span id="hud-cash">$0</span>
+      </div>
+      <div class="pill rate-pill" id="hud-rate-wrap">
+        <span id="hud-rate">+$0/s</span>
+      </div>
+      <div class="pill bag-pill" id="hud-bag-pill">
+        <span class="pill-icon">🪵</span>
+        <span id="hud-bag">0/10</span>
+      </div>
+      <div class="pill prestige-pill hidden" id="hud-prestige">2×</div>
+    </div>
+
+    <div class="hud-goal">
+      <div class="goal-head">
+        <span class="goal-title">👑 Billionaire Goal</span>
+        <span id="hud-goal-text">$0 / $1.00B</span>
+      </div>
+      <div class="goal-track">
+        <div class="goal-fill" id="hud-goal-fill"></div>
+        <div class="goal-ticks">
+          <span>$1K</span><span>$100K</span><span>$1M</span><span>$100M</span><span>$1B</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <button id="btn-shop" class="hud-btn primary-btn" type="button">
+        <span>🛒 Shop</span>
+        <span id="shop-dot" class="dot hidden"></span>
+      </button>
+      <button id="btn-sound" class="hud-btn icon-btn" type="button" title="Toggle Sound">🔊</button>
+      <button id="btn-quality" class="hud-btn" type="button" title="Graphics Quality">Balanced</button>
+      <button id="btn-menu" class="hud-btn icon-btn" type="button" title="Pause Menu">☰</button>
+    </div>
+  </header>
+
+  <!-- Context Action Pill (Sell / Unlock Gate / Bag Full) -->
+  <div id="context-bar" class="hidden">
+    <button id="btn-context" class="context-btn" type="button"></button>
+  </div>
+
+  <!-- Virtual Thumbstick for Touch / iPhone -->
+  <div id="touch-stick" class="hidden" aria-label="Move Joystick">
+    <div id="touch-knob"></div>
+  </div>
+
+  <!-- Title Screen Overlay -->
+  <section id="title-screen" class="overlay">
+    <div class="title-card">
+      <div class="title-badge">3D WOOD TYCOON</div>
+      <h1>🌲 Timber Billionaire</h1>
+      <p class="title-sub">Chop trees, haul logs to your sawmill, unlock golden forests, and race to <strong>$1,000,000,000</strong>!</p>
+      <div class="title-actions">
+        <button id="btn-play" class="big-btn gold-btn" type="button">▶ PLAY</button>
+        <button id="btn-continue" class="big-btn green-btn hidden" type="button">▶ CONTINUE</button>
+      </div>
+      <p class="title-controls">WASD / Arrows / Touch Stick to move • Click or tap trees to chop • Q/E or Right-Drag to rotate camera</p>
+    </div>
+  </section>
+
+  <!-- Upgrade Shop Drawer/Modal -->
+  <section id="shop-modal" class="overlay hidden" role="dialog" aria-label="Upgrade Shop">
+    <div class="modal-card shop-card">
+      <div class="modal-header">
+        <div>
+          <h2>🛒 Upgrade Shop</h2>
+          <div class="shop-cash-sub">Your Cash: <strong id="shop-cash">$0</strong></div>
+        </div>
+        <button id="btn-close-shop" class="close-btn" type="button" aria-label="Close Shop">✕</button>
+      </div>
+      <div class="shop-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="tools" type="button">🪓 Tools</button>
+        <button class="tab-btn" data-tab="helpers" type="button">🚜 Helpers</button>
+        <button class="tab-btn" data-tab="mill" type="button">⚙️ Mill</button>
+        <button class="tab-btn" data-tab="zones" type="button">🌲 Zones</button>
+      </div>
+      <div id="shop-list" class="shop-list"></div>
+    </div>
+  </section>
+
+  <!-- Pause Menu -->
+  <section id="pause-modal" class="overlay hidden" role="dialog" aria-label="Pause Menu">
+    <div class="modal-card pause-card">
+      <div class="modal-header">
+        <h2>⚙️ Game Menu</h2>
+        <button id="btn-close-pause" class="close-btn" type="button" aria-label="Close Menu">✕</button>
+      </div>
+      <div class="pause-body">
+        <button id="btn-resume" class="big-btn green-btn" type="button">▶ Resume Game</button>
+        <div class="setting-row">
+          <span>Auto-Chop Near Trees</span>
+          <button id="btn-autochop" class="toggle-btn" type="button">ON</button>
+        </div>
+        <div class="setting-row">
+          <span>Graphics Quality</span>
+          <button id="btn-pause-quality" class="toggle-btn" type="button">Balanced</button>
+        </div>
+        <div class="setting-row">
+          <span>Sound Effects</span>
+          <button id="btn-pause-sound" class="toggle-btn" type="button">ON</button>
+        </div>
+        <div class="setting-row">
+          <span>Quick Teleport</span>
+          <button id="btn-warp-mill" class="toggle-btn" type="button">🏠 Sawmill</button>
+        </div>
+        <div class="controls-box">
+          <strong>Controls:</strong> Move with <code>WASD</code> / Arrows / Thumbstick • Tap any tree to walk &amp; chop • <code>Space</code> chop • <code>U</code> Shop • <code>Q</code>/<code>E</code> or Right-Drag orbit • Scroll / <code>+</code><code>-</code> zoom
+        </div>
+        <button id="btn-reset-save" class="danger-btn" type="button">🗑️ Reset Save</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Billionaire Celebration Modal -->
+  <section id="billion-modal" class="overlay hidden" role="dialog" aria-label="Billionaire Celebration">
+    <div class="modal-card billion-card">
+      <div class="crown-hero">👑</div>
+      <h2>TIMBER BILLIONAIRE!</h2>
+      <p class="billion-sub">You reached <strong>$1,000,000,000</strong> and earned the <strong>3D Golden Crown</strong>!</p>
+      <div class="stats-grid" id="billion-stats"></div>
+      <div class="billion-actions">
+        <button id="btn-keep-playing" class="big-btn green-btn" type="button">🌲 Keep Playing</button>
+        <button id="btn-prestige" class="big-btn gold-btn" type="button">✨ Prestige (2× Forever Cash!)</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./src/game.js"></script>
+</body>
+</html>
